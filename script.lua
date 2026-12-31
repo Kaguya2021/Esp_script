@@ -21,18 +21,20 @@ local CONFIG = {
 	EnemyColor = Color3.fromRGB(255, 70, 90),
 	TeamColor = Color3.fromRGB(60, 255, 150),
 	TextColor = Color3.fromRGB(245, 245, 255),
-	LowHealthColor = Color3.fromRGB(255, 60, 60),
-	FullHealthColor = Color3.fromRGB(60, 255, 130),
+	LowHealthColor = Color3.fromRGB(255, 105, 150),
+	FullHealthColor = Color3.fromRGB(255, 183, 197), -- сакура
 
 	HighlightFill = 0.75,    -- прозрачность заливки (0..1)
 	BoxFill = 0.92,          -- прозрачность фона рамки (0..1)
 
-	BoxWidth = 4.5,          -- размер рамки в studs
-	BoxHeight = 6,
+	BoxWidth = 4,          -- размер рамки в studs
+	BoxHeight = 5.4,
 
 	HeartCount = 5,          -- сердечек при полном здоровье
 	HeartRadius = 3.2,       -- радиус вращения в studs
-	HeartSize = 0.9,         -- размер сердечка в studs
+	HeartSize = 1.4,         -- размер сердечка в studs
+	HeartWave = 1.6,         -- высота движения вверх-вниз в studs
+	HeartWaveSpeed = 3,      -- скорость движения вверх-вниз
 	HeartSpeed = 2,          -- скорость вращения (радианы в секунду)
 	HeartColor = Color3.fromRGB(255, 55, 110),
 }
@@ -228,7 +230,7 @@ local function createRecord(player: Player, character: Model, root: BasePart, hu
 			LightInfluence = 0,
 			ResetOnSpawn = false,
 			Enabled = false,
-			Size = UDim2.fromScale(CONFIG.HeartSize, CONFIG.HeartSize),
+			Size = UDim2.new(CONFIG.HeartSize, 8, CONFIG.HeartSize, 8),
 		}, playerGui)
 		local icon: TextLabel = create("TextLabel", {
 			BackgroundTransparency = 1,
@@ -241,7 +243,7 @@ local function createRecord(player: Player, character: Model, root: BasePart, hu
 		}, heart)
 		table.insert(record.hearts, heart)
 		table.insert(record.fadeItems, { object = icon, property = "TextTransparency", base = 0 })
-		table.insert(record.fadeItems, { object = icon, property = "TextStrokeTransparency", base = 0.3 })
+		table.insert(record.fadeItems, { object = icon, property = "TextStrokeTransparency", base = 0 })
 	end
 	applyAlpha(record)
 	records[player] = record
@@ -297,7 +299,7 @@ local function updatePlayer(player: Player, myRoot: BasePart?)
 	end
 	record.healthFill.BackgroundColor3 = CONFIG.LowHealthColor:Lerp(CONFIG.FullHealthColor, ratio)
 	tween(record.healthFill, CONFIG.UpdateInterval, { Size = UDim2.fromScale(1, ratio) })
-	record.infoLabel.Text = string.format("%.1f studs | %d HP", distance, math.ceil(humanoid.Health))
+	record.infoLabel.Text = string.format("%.1f studs", distance)
 end
 
 local function updateAll()
@@ -329,7 +331,7 @@ local function onRender(deltaTime: number)
 			local angle = os.clock() * CONFIG.HeartSpeed + (index - 1) / record.heartCount * math.pi * 2
 			record.hearts[index].StudsOffsetWorldSpace = Vector3.new(
 				math.cos(angle) * CONFIG.HeartRadius,
-				-1 + math.sin(angle * 2) * 0.25,
+				math.sin(os.clock() * CONFIG.HeartWaveSpeed + index * 1.3) * CONFIG.HeartWave,
 				math.sin(angle) * CONFIG.HeartRadius
 			)
 		end
