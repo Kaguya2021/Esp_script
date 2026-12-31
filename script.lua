@@ -14,7 +14,7 @@ local playerGui = localPlayer:WaitForChild("PlayerGui") :: PlayerGui
 -- НАСТРОЙКИ
 ---------------------------------------------------------------------------
 local CONFIG = {
-	MaxDistance = 20,        -- радиус в studs
+	MaxDistance = 500,       -- радиус в studs
 	UpdateInterval = 0.1,    -- обновление данных (10 раз в секунду)
 	FadeTime = 0.25,         -- появление и исчезновение, секунды
 
@@ -29,6 +29,12 @@ local CONFIG = {
 
 	BoxWidth = 4.5,          -- размер рамки в studs
 	BoxHeight = 6,
+
+	HeartCount = 5,          -- сердечек при полном здоровье
+	HeartRadius = 3.2,       -- радиус вращения в studs
+	HeartSize = 0.9,         -- размер сердечка в studs
+	HeartSpeed = 2,          -- скорость вращения (радианы в секунду)
+	HeartColor = Color3.fromRGB(255, 55, 110),
 }
 
 local ACCENT_ON = Color3.fromRGB(0, 255, 170)
@@ -53,6 +59,8 @@ type Record = {
 	healthFill: Frame,
 	fadeItems: { FadeItem },
 	alpha: number,
+	hearts: { BillboardGui },
+	heartCount: number,
 	target: number,
 }
 
@@ -122,6 +130,9 @@ local function destroyRecord(player: Player)
 	if record then
 		record.billboard:Destroy()
 		record.highlight:Destroy()
+		for _, heart in record.hearts do
+			heart:Destroy()
+		end
 		records[player] = nil
 	end
 end
@@ -205,8 +216,33 @@ local function createRecord(player: Player, character: Model, root: BasePart, hu
 			{ object = highlight, property = "OutlineTransparency", base = 0 },
 		},
 		alpha = 0,
+		hearts = {},
+		heartCount = 0,
 		target = 1,
 	}
+	for index = 1, CONFIG.HeartCount do
+		local heart: BillboardGui = create("BillboardGui", {
+			Name = "ESP_Heart_" .. player.UserId .. "_" .. index,
+			Adornee = root,
+			AlwaysOnTop = true,
+			LightInfluence = 0,
+			ResetOnSpawn = false,
+			Enabled = false,
+			Size = UDim2.fromScale(CONFIG.HeartSize, CONFIG.HeartSize),
+		}, playerGui)
+		local icon: TextLabel = create("TextLabel", {
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			Font = Enum.Font.GothamBold,
+			Text = "♥",
+			TextScaled = true,
+			TextColor3 = CONFIG.HeartColor,
+			TextStrokeColor3 = Color3.fromRGB(80, 0, 30),
+		}, heart)
+		table.insert(record.hearts, heart)
+		table.insert(record.fadeItems, { object = icon, property = "TextTransparency", base = 0 })
+		table.insert(record.fadeItems, { object = icon, property = "TextStrokeTransparency", base = 0.3 })
+	end
 	applyAlpha(record)
 	records[player] = record
 	return record
@@ -255,6 +291,10 @@ local function updatePlayer(player: Player, myRoot: BasePart?)
 	record.highlight.OutlineColor = color
 
 	local ratio = math.clamp(humanoid.Health / math.max(humanoid.MaxHealth, 1), 0, 1)
+	record.heartCount = math.ceil(ratio * CONFIG.HeartCount)
+	for index, heart in record.hearts do
+		heart.Enabled = index <= record.heartCount
+	end
 	record.healthFill.BackgroundColor3 = CONFIG.LowHealthColor:Lerp(CONFIG.FullHealthColor, ratio)
 	tween(record.healthFill, CONFIG.UpdateInterval, { Size = UDim2.fromScale(1, ratio) })
 	record.infoLabel.Text = string.format("%.1f studs | %d HP", distance, math.ceil(humanoid.Health))
@@ -284,6 +324,16 @@ local function onRender(deltaTime: number)
 			record.alpha = newAlpha
 			applyAlpha(record)
 		end
+		-- Вращение сердечек вокруг персонажа
+		for index = 1, record.heartCount do
+			local angle = os.clock() * CONFIG.HeartSpeed + (index - 1) / record.heartCount * math.pi * 2
+			record.hearts[index].StudsOffsetWorldSpace = Vector3.new(
+				math.cos(angle) * CONFIG.HeartRadius,
+				-1 + math.sin(angle * 2) * 0.25,
+				math.sin(angle) * CONFIG.HeartRadius
+			)
+		end
+
 		if record.alpha <= 0 and record.target == 0 then
 			destroyRecord(player)
 		end
@@ -341,7 +391,8 @@ end
 ---------------------------------------------------------------------------
 -- ИНТЕРФЕЙС
 ---------------------------------------------------------------------------
-local function makeDraggable(handle: GuiObject, window: GuiObject, screenGui: ScreenGui)
+local function makeDraggable(handle: GuiObject, window: GuiObject, screenGui: ScreenGui): () -> boolean
+	local moved = false
 	local activeInput: InputObject? = nil
 	local startPointer = Vector3.zero
 	local startPosition = Vector2.zero
@@ -352,6 +403,7 @@ local function makeDraggable(handle: GuiObject, window: GuiObject, screenGui: Sc
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			activeInput = input
+			moved = false
 			startPointer = input.Position
 			startPosition = window.AbsolutePosition - screenGui.AbsolutePosition
 		end
@@ -365,6 +417,10 @@ local function makeDraggable(handle: GuiObject, window: GuiObject, screenGui: Sc
 			and input.UserInputType == Enum.UserInputType.MouseMovement
 		if isMouse or input == activeInput then
 			local delta = input.Position - startPointer
+			if not moved and delta.Magnitude < 8 then
+				return
+			end
+			moved = true
 			local limit = screenGui.AbsoluteSize - window.AbsoluteSize
 			window.Position = UDim2.fromOffset(
 				math.clamp(startPosition.X + delta.X, 0, math.max(limit.X, 0)),
@@ -379,6 +435,10 @@ local function makeDraggable(handle: GuiObject, window: GuiObject, screenGui: Sc
 			activeInput = nil
 		end
 	end)
+
+	return function()
+		return moved
+	end
 end
 
 local function createMenu()
@@ -389,49 +449,41 @@ local function createMenu()
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}, playerGui)
 
-	local window: Frame = create("Frame", {
-		Position = UDim2.fromOffset(20, 120),
-		Size = UDim2.fromOffset(200, 112),
-		BackgroundColor3 = BACKGROUND,
-		BackgroundTransparency = 0.08,
-		Active = true,
-	}, screenGui)
-	create("UICorner", { CornerRadius = UDim.new(0, 14) }, window)
-	local windowStroke: UIStroke = create("UIStroke", { Color = ACCENT_OFF, Thickness = 1.5 }, window)
-
-	local title: TextLabel = create("TextLabel", {
-		Size = UDim2.new(1, 0, 0, 40),
+	local holder: Frame = create("Frame", {
+		Position = UDim2.fromOffset(20, 160),
+		Size = UDim2.fromOffset(58, 58),
 		BackgroundTransparency = 1,
-		Active = true,
-		Font = Enum.Font.GothamBold,
-		Text = "≡  PLAYER ESP",
-		TextSize = 14,
-		TextColor3 = CONFIG.TextColor,
-	}, window)
+	}, screenGui)
 
 	local button: TextButton = create("TextButton", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0, 73),
-		Size = UDim2.new(1, -24, 0, 50),
-		BackgroundColor3 = Color3.fromRGB(34, 35, 50),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
 		AutoButtonColor = false,
 		Font = Enum.Font.GothamBlack,
-		Text = "ESP: OFF",
-		TextSize = 18,
+		Text = "К",
+		TextSize = 30,
 		TextColor3 = ACCENT_OFF,
-	}, window)
-	create("UICorner", { CornerRadius = UDim.new(0, 10) }, button)
-	local buttonStroke: UIStroke = create("UIStroke", {
+	}, holder)
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }, button)
+	-- UIGradient красит фон; буква остаётся чёткой, без обводки
+	create("UIGradient", {
+		Color = ColorSequence.new(Color3.fromRGB(42, 44, 68), BACKGROUND),
+		Rotation = 90,
+	}, button)
+	local ring: UIStroke = create("UIStroke", {
 		Color = ACCENT_OFF,
-		Thickness = 1.5,
+		Thickness = 2.5,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}, button)
 	local scale: UIScale = create("UIScale", {}, button)
 
-	-- Анимация нажатия
+	local wasDragged = makeDraggable(button, holder, screenGui)
+
 	button.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			tween(scale, 0.08, { Scale = 0.93 })
+			tween(scale, 0.08, { Scale = 0.88 })
 		end
 	end)
 	button.InputEnded:Connect(function()
@@ -439,18 +491,14 @@ local function createMenu()
 	end)
 
 	button.Activated:Connect(function()
+		if wasDragged() then
+			return
+		end
 		setEnabled(not enabled)
 		local accent = if enabled then ACCENT_ON else ACCENT_OFF
-		button.Text = if enabled then "ESP: ON" else "ESP: OFF"
-		tween(button, 0.25, {
-			TextColor3 = accent,
-			BackgroundColor3 = if enabled then Color3.fromRGB(14, 52, 46) else Color3.fromRGB(34, 35, 50),
-		})
-		tween(buttonStroke, 0.25, { Color = accent })
-		tween(windowStroke, 0.25, { Color = accent })
+		tween(button, 0.25, { TextColor3 = accent })
+		tween(ring, 0.25, { Color = accent })
 	end)
-
-	makeDraggable(title, window, screenGui)
 end
 
 ---------------------------------------------------------------------------
