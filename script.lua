@@ -18,6 +18,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 local CONFIG = {
 	MaxDistance = 500,          -- общий радиус для ESP и аимбота
 	AimSmooth = 18,             -- чем больше, тем резче наводка
+	MaxPitchDegrees = 30,       -- ограничение наклона камеры вверх/вниз (фикс задирания)
 	Background = "",            -- "rbxassetid://ID" вашей аниме-картинки
 	Accent = Color3.fromRGB(255, 150, 190),
 	Enemy = Color3.fromRGB(255, 70, 100),
@@ -44,6 +45,22 @@ local function parts(target)
 		return character, root, humanoid
 	end
 	return nil
+end
+
+-- ФИКС: точка прицеливания — корпус, а не огромная голова/глаз конуса
+local function getAimPosition(character, root)
+	local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+	if torso and torso:IsA("BasePart") then
+		return torso.Position
+	end
+	local head = character:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		-- Для кастомных моделей (конус с глазом) берём только часть высоты головы
+		local headOffset = head.Position.Y - root.Position.Y
+		local safeOffset = math.clamp(headOffset * 0.35, 0.8, 2.2)
+		return root.Position + Vector3.new(0, safeOffset, 0)
+	end
+	return root.Position + Vector3.new(0, 1.2, 0)
 end
 
 ---------------------------------------------------------------------------
@@ -224,7 +241,7 @@ end
 
 RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local _, myRoot, myHumanoid = parts(player)
-	local nearest, best = nil, CONFIG.MaxDistance
+	local nearest, nearestRoot, best = nil, nil, CONFIG.MaxDistance
 
 	for _, target in ipairs(Players:GetPlayers()) do
 		local character, root, humanoid = parts(target)
@@ -233,7 +250,7 @@ RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1
 			and distance and distance <= CONFIG.MaxDistance
 
 		if valid and distance <= best then
-			nearest, best = character, distance
+			nearest, nearestRoot, best = character, root, distance
 		end
 
 		local record = records[target]
@@ -251,22 +268,53 @@ RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1
 		end
 	end
 
-	-- Аимбот: камера и персонаж смотрят на ближайшего игрока (как Shift Lock)
-	local aimPart = nearest and (nearest:FindFirstChild("Head") or nearest:FindFirstChild("HumanoidRootPart"))
-	if not aimOn or not aimPart or not myRoot then
+	-- Аимбот: цель в корпус (фикс задирания камеры вверх)
+	if not aimOn or not nearest or not myRoot then
 		releaseAim()
 		return
 	end
 
-	local camera = Workspace.CurrentCamera
-	local alpha = 1 - math.exp(-CONFIG.AimSmooth * dt)
-	camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(camera.CFrame.Position, aimPart.Position), alpha)
+	local aimPos = getAimPosition(nearest, nearestRoot)
 
-	local flat = Vector3.new(aimPart.Position.X, myRoot.Position.Y, aimPart.Position.Z)
-	if (flat - myRoot.Position).Magnitude > 0.5 and not myHumanoid.Sit then
-		lockedHumanoid = myHumanoid
-		myHumanoid.AutoRotate = false
-		myRoot.CFrame = CFrame.lookAt(myRoot.Position, flat)
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+
+	local camPos = camera.CFrame.Position
+	local dir = aimPos - camPos
+	if dir.Magnitude < 0.05 then
+		return
+	end
+
+	-- Считаем yaw/pitch и ограничиваем вертикальный угол
+	local flatDir = Vector3.new(dir.X, 0, dir.Z)
+	local yaw = math.atan2(-dir.X, -dir.Z)
+	local pitch = 0
+	if flatDir.Magnitude > 0.01 then
+		pitch = math.atan2(dir.Y, flatDir.Magnitude)
+	end
+	local maxPitch = math.rad(CONFIG.MaxPitchDegrees)
+	pitch = math.clamp(pitch, -maxPitch, maxPitch)
+
+	local targetCameraCF = CFrame.new(camPos)
+		* CFrame.Angles(0, yaw, 0)
+		* CFrame.Angles(pitch, 0, 0)
+
+	local alpha = 1 - math.exp(-CONFIG.AimSmooth * dt)
+	camera.CFrame = camera.CFrame:Lerp(targetCameraCF, alpha)
+
+	-- Поворот персонажа ТОЛЬКО по Y и плавно, чтобы модель не перекашивало
+	if myRoot and not myHumanoid.Sit then
+		local flat = Vector3.new(aimPos.X, myRoot.Position.Y, aimPos.Z)
+		local look = flat - myRoot.Position
+		if look.Magnitude > 0.5 then
+			lockedHumanoid = myHumanoid
+			myHumanoid.AutoRotate = false
+			local bodyYaw = math.atan2(-look.X, -look.Z)
+			local targetRootCF = CFrame.new(myRoot.Position) * CFrame.Angles(0, bodyYaw, 0)
+			myRoot.CFrame = myRoot.CFrame:Lerp(targetRootCF, math.clamp(alpha * 1.5, 0, 1))
+		end
 	end
 end)
 
