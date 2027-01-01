@@ -8,6 +8,11 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
+if not player then
+	warn("CheaterPanel: нужен LocalScript в StarterPlayerScripts, а не Script")
+	return
+end
+print("CheaterPanel: старт")
 local playerGui = player:WaitForChild("PlayerGui")
 
 local CONFIG = {
@@ -93,7 +98,7 @@ end
 ---------------------------------------------------------------------------
 -- МЕНЮ
 ---------------------------------------------------------------------------
-local gui = create("ScreenGui", { Name = "CheaterPanel", ResetOnSpawn = false }, playerGui)
+local gui = create("ScreenGui", { Name = "CheaterPanel", ResetOnSpawn = false, DisplayOrder = 100 }, playerGui)
 local holder = create("Frame", {
 	Position = UDim2.fromOffset(20, 150), Size = UDim2.fromOffset(48, 48), BackgroundTransparency = 1,
 }, gui)
@@ -266,3 +271,4 @@ RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1
 end)
 
 Players.PlayerRemoving:Connect(removeEsp)
+print("CheaterPanel: кнопка K создана")
