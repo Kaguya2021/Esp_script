@@ -1,5 +1,5 @@
 -- CheaterPanel: LocalScript для StarterPlayer > StarterPlayerScripts
--- Режим "Админы против читеров". Панель доступна только команде Cheaters.
+-- Режим "Админы против читеров". Тестовая версия: без команд, цели - все другие игроки.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -11,8 +11,6 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 local CONFIG = {
-	CheaterTeam = "Cheaters",
-	AdminTeam = "Admins",
 	MaxDistance = 500,          -- общий радиус для ESP и аимбота
 	AimSmooth = 18,             -- чем больше, тем резче наводка
 	Background = "",            -- "rbxassetid://ID" вашей аниме-картинки
@@ -43,12 +41,8 @@ local function parts(target)
 	return nil
 end
 
-local function isTeam(target, name)
-	return target.Team ~= nil and target.Team.Name == name
-end
-
 ---------------------------------------------------------------------------
--- ESP (только по админам)
+-- ESP (по всем другим игрокам)
 ---------------------------------------------------------------------------
 local function removeEsp(target)
 	local record = records[target]
@@ -99,7 +93,7 @@ end
 ---------------------------------------------------------------------------
 -- МЕНЮ
 ---------------------------------------------------------------------------
-local gui = create("ScreenGui", { Name = "CheaterPanel", ResetOnSpawn = false, Enabled = false }, playerGui)
+local gui = create("ScreenGui", { Name = "CheaterPanel", ResetOnSpawn = false }, playerGui)
 local holder = create("Frame", {
 	Position = UDim2.fromOffset(20, 150), Size = UDim2.fromOffset(48, 48), BackgroundTransparency = 1,
 }, gui)
@@ -224,20 +218,13 @@ local function releaseAim()
 end
 
 RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1, function(dt)
-	local allowed = isTeam(player, CONFIG.CheaterTeam)
-	gui.Enabled = allowed
-	if not allowed then
-		espOn, aimOn = false, false
-		refresh()
-	end
-
 	local _, myRoot, myHumanoid = parts(player)
 	local nearest, best = nil, CONFIG.MaxDistance
 
 	for _, target in ipairs(Players:GetPlayers()) do
 		local character, root, humanoid = parts(target)
 		local distance = root and myRoot and (root.Position - myRoot.Position).Magnitude
-		local valid = target ~= player and isTeam(target, CONFIG.AdminTeam)
+		local valid = target ~= player
 			and distance and distance <= CONFIG.MaxDistance
 
 		if valid and distance <= best then
@@ -259,7 +246,7 @@ RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1
 		end
 	end
 
-	-- Аимбот: камера и персонаж смотрят на ближайшего админа (как Shift Lock)
+	-- Аимбот: камера и персонаж смотрят на ближайшего игрока (как Shift Lock)
 	local aimPart = nearest and (nearest:FindFirstChild("Head") or nearest:FindFirstChild("HumanoidRootPart"))
 	if not aimOn or not aimPart or not myRoot then
 		releaseAim()
