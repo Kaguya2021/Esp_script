@@ -404,3 +404,166 @@ end)
 
 Players.PlayerRemoving:Connect(removeEsp)
 print("CheaterPanel: кнопка 🌸 создана")
+
+do -- SakuraFX: небо, розовый экран, сердце
+local Debris = game:GetService("Debris")
+local terrain = Workspace:WaitForChild("Terrain")
+
+---------------------------------------------------------------------------
+-- НЕБО И РОЗОВЫЙ ЭКРАН
+---------------------------------------------------------------------------
+local saved, added = {}, {}
+local oldClock
+local active = false
+
+local function skyOn()
+	-- прячем старые небо, атмосферу и облака (вернём при выключении)
+	for _, container in ipairs({ Lighting, terrain }) do
+		for _, object in ipairs(container:GetChildren()) do
+			if object:IsA("Sky") or object:IsA("Atmosphere") or object:IsA("Clouds") then
+				table.insert(saved, { object, container })
+				object.Parent = nil
+			end
+		end
+	end
+	oldClock = Lighting.ClockTime
+	Lighting.ClockTime = 17.6 -- закат
+
+	table.insert(added, create("Atmosphere", {
+		Density = 0.28, Offset = 0.25, Haze = 1, Glare = 0.4,
+		Color = Color3.fromRGB(255, 185, 210),
+		Decay = Color3.fromRGB(170, 110, 180),
+	}, Lighting))
+	table.insert(added, create("Clouds", {
+		Cover = 0.6, Density = 0.45, Color = Color3.fromRGB(255, 195, 220),
+	}, terrain))
+	table.insert(added, create("BloomEffect", {
+		Intensity = 0.4, Size = 24, Threshold = 1.5,
+	}, Lighting))
+	table.insert(added, create("SunRaysEffect", { Intensity = 0.08, Spread = 0.8 }, Lighting))
+
+	-- мягкая розовая дымка сверху и снизу экрана
+	local overlay = create("ScreenGui", {
+		Name = "SakuraOverlay", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 0,
+	}, playerGui)
+	for _, side in ipairs({ 0, 1 }) do
+		local frame = create("Frame", {
+			AnchorPoint = Vector2.new(0, side), Position = UDim2.fromScale(0, side),
+			Size = UDim2.fromScale(1, 0.3), BorderSizePixel = 0,
+			BackgroundColor3 = Color3.fromRGB(255, 140, 190),
+		}, overlay)
+		create("UIGradient", {
+			Rotation = side == 0 and 90 or -90,
+			Transparency = NumberSequence.new(0.65, 1),
+		}, frame)
+	end
+	table.insert(added, overlay)
+end
+
+local function skyOff()
+	for _, object in ipairs(added) do
+		object:Destroy()
+	end
+	for _, entry in ipairs(saved) do
+		entry[1].Parent = entry[2]
+	end
+	saved, added = {}, {}
+	Lighting.ClockTime = oldClock
+end
+
+local function sync()
+	if sakuraGui.Enabled == active then
+		return
+	end
+	active = sakuraGui.Enabled
+	if active then
+		skyOn()
+	else
+		skyOff()
+	end
+end
+sakuraGui:GetPropertyChangedSignal("Enabled"):Connect(sync)
+sync()
+
+---------------------------------------------------------------------------
+-- СЕРДЦЕ НА МЕСТЕ СМЕРТИ
+---------------------------------------------------------------------------
+local function heartText(parent, size, color)
+	return create("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(size, size), BackgroundTransparency = 1,
+		Text = "♥", TextScaled = true, Font = Enum.Font.GothamBlack,
+		TextColor3 = color, TextStrokeColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4,
+	}, parent)
+end
+
+local function explodeHeart(position)
+	local anchor = create("Part", {
+		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+		Transparency = 1, Size = Vector3.new(1, 1, 1), Position = position + Vector3.new(0, 2, 0),
+	}, Workspace)
+	local board = create("BillboardGui", {
+		Size = UDim2.fromScale(24, 24), AlwaysOnTop = true, LightInfluence = 0,
+	}, anchor)
+	Debris:AddItem(anchor, 3)
+
+	-- большое сердце появляется и растёт
+	local heart = heartText(board, 0, Color3.fromRGB(255, 60, 130))
+	TweenService:Create(heart, TweenInfo.new(0.5, Enum.EasingStyle.Back), {
+		Size = UDim2.fromScale(0.5, 0.5),
+	}):Play()
+
+	task.delay(0.9, function()
+		if not board.Parent then
+			return
+		end
+		heart:Destroy()
+		-- взрыв на маленькие сердечки
+		for i = 1, 24 do
+			local angle = i / 24 * math.pi * 2
+			local radius = i % 2 == 0 and 0.45 or 0.28
+			local small = heartText(board, 0.16, Color3.fromRGB(255, math.random(80, 180), 190))
+			TweenService:Create(small, TweenInfo.new(1.1, Enum.EasingStyle.Quart), {
+				Position = UDim2.fromScale(0.5 + math.cos(angle) * radius, 0.5 + math.sin(angle) * radius),
+				Size = UDim2.fromScale(0.06, 0.06),
+				Rotation = math.random(-90, 90),
+				TextTransparency = 1,
+				TextStrokeTransparency = 1,
+			}):Play()
+		end
+	end)
+end
+
+local function watchCharacter(character)
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	if not humanoid then
+		return
+	end
+	local done = false
+	local function onDeath()
+		if done then
+			return
+		end
+		done = true
+		explodeHeart(character:GetPivot().Position)
+	end
+	humanoid.Died:Connect(onDeath)
+	humanoid.HealthChanged:Connect(function(health)
+		if health <= 0 then
+			onDeath()
+		end
+	end)
+end
+
+local function watchPlayer(target)
+	target.CharacterAdded:Connect(watchCharacter)
+	if target.Character then
+		task.spawn(watchCharacter, target.Character)
+	end
+end
+
+Players.PlayerAdded:Connect(watchPlayer)
+for _, target in ipairs(Players:GetPlayers()) do
+	watchPlayer(target)
+end
+end
