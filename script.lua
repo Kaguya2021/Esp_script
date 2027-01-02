@@ -457,52 +457,71 @@ sync()
 ---------------------------------------------------------------------------
 -- СЕРДЦЕ НА МЕСТЕ СМЕРТИ
 ---------------------------------------------------------------------------
-local function heartText(parent, size, color)
-	return create("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(size, size), BackgroundTransparency = 1,
-		Text = "♥", TextScaled = true, Font = Enum.Font.GothamBlack,
-		TextColor3 = color, TextStrokeColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4,
-	}, parent)
-end
+local HEART_SIZE = 10 -- ширина сердца в studs (человек ростом около 5)
 
 local function explodeHeart(position)
+	local center = position + Vector3.new(0, 4, 0)
+	local camera = Workspace.CurrentCamera
+	-- разворачиваем сердце лицом к камере
+	local look = camera and (camera.CFrame.Position - center) or Vector3.zAxis
+	look = Vector3.new(look.X, 0, look.Z)
+	if look.Magnitude < 0.1 then
+		look = Vector3.zAxis
+	end
+	local facing = CFrame.lookAt(center, center + look)
+
+	local model = create("Model", { Name = "DeathHeart" }, Workspace)
 	local anchor = create("Part", {
 		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
-		Transparency = 1, Size = Vector3.new(1, 1, 1), Position = position + Vector3.new(0, 2, 0),
-	}, Workspace)
-	local board = create("BillboardGui", {
-		Size = UDim2.fromScale(24, 24), AlwaysOnTop = true, LightInfluence = 0,
-	}, anchor)
-	Debris:AddItem(anchor, 3)
+		Transparency = 1, Size = Vector3.new(1, 1, 1), Position = center,
+	}, model)
+	Debris:AddItem(model, 5)
 
-	-- большое сердце появляется и растёт
-	local heart = heartText(board, 0, Color3.fromRGB(255, 60, 130))
-	TweenService:Create(heart, TweenInfo.new(0.5, Enum.EasingStyle.Back), {
-		Size = UDim2.fromScale(0.5, 0.5),
-	}):Play()
+	-- объёмное сердце из шариков: несколько контуров один внутри другого
+	local balls = {}
+	local unit = HEART_SIZE / 32
+	local layers = { { 1, 36, 0 }, { 0.75, 28, 0.11 }, { 0.48, 18, 0.16 }, { 0.2, 8, 0.19 } }
+	for _, layer in ipairs(layers) do
+		local scale, count, depth = layer[1], layer[2], layer[3] * HEART_SIZE
+		for _, side in ipairs(depth == 0 and { 0 } or { -1, 1 }) do
+			for i = 1, count do
+				local t = i / count * math.pi * 2
+				local x = 16 * math.sin(t) ^ 3
+				local y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+				local offset = Vector3.new(x * scale * unit, y * scale * unit, side * depth)
+				local ball = create("Part", {
+					Shape = Enum.PartType.Ball, Size = Vector3.one * 0.1,
+					Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+					CastShadow = false, Material = Enum.Material.Neon,
+					Color = Color3.fromRGB(255, 55 + math.abs(side) * 25, 130),
+					Position = center,
+				}, model)
+				table.insert(balls, { part = ball, offset = offset })
+				TweenService:Create(ball, TweenInfo.new(0.4, Enum.EasingStyle.Back), {
+					Size = Vector3.one * HEART_SIZE * 0.2,
+					Position = facing:PointToWorldSpace(offset),
+				}):Play()
+			end
+		end
+	end
 
-	task.delay(0.9, function()
-		if not board.Parent then
+	task.delay(1.1, function()
+		if not model.Parent then
 			return
 		end
-		heart:Destroy()
 		create("Sound", {
-			SoundId = "rbxassetid://2375539277",
+			SoundId = "rbxassetid://5058160717",
 			Volume = 1,
 			RollOffMaxDistance = 200,
 		}, anchor):Play()
-		-- взрыв на маленькие сердечки
-		for i = 1, 24 do
-			local angle = i / 24 * math.pi * 2
-			local radius = i % 2 == 0 and 0.45 or 0.28
-			local small = heartText(board, 0.16, Color3.fromRGB(255, math.random(80, 180), 190))
-			TweenService:Create(small, TweenInfo.new(1.1, Enum.EasingStyle.Quart), {
-				Position = UDim2.fromScale(0.5 + math.cos(angle) * radius, 0.5 + math.sin(angle) * radius),
-				Size = UDim2.fromScale(0.06, 0.06),
-				Rotation = math.random(-90, 90),
-				TextTransparency = 1,
-				TextStrokeTransparency = 1,
+		-- взрыв: шарики разлетаются и тают
+		for _, ball in ipairs(balls) do
+			local direction = facing:VectorToWorldSpace(ball.offset) * 2.5
+				+ Vector3.new(math.random(-4, 4), math.random(-2, 6), math.random(-4, 4))
+			TweenService:Create(ball.part, TweenInfo.new(1.2, Enum.EasingStyle.Quart), {
+				Position = ball.part.Position + direction,
+				Size = Vector3.one * 0.3,
+				Transparency = 1,
 			}):Play()
 		end
 	end)
