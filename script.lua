@@ -405,43 +405,16 @@ end)
 Players.PlayerRemoving:Connect(removeEsp)
 print("CheaterPanel: кнопка 🌸 создана")
 
-do -- SakuraFX: небо, розовый экран, сердце
+do -- SakuraFX: розовый экран, сердце
 local Debris = game:GetService("Debris")
-local terrain = Workspace:WaitForChild("Terrain")
 
 ---------------------------------------------------------------------------
--- НЕБО И РОЗОВЫЙ ЭКРАН
+-- РОЗОВЫЙ ЭКРАН
 ---------------------------------------------------------------------------
-local saved, added = {}, {}
-local oldClock
+local added = {}
 local active = false
 
-local function skyOn()
-	-- прячем старые небо, атмосферу и облака (вернём при выключении)
-	for _, container in ipairs({ Lighting, terrain }) do
-		for _, object in ipairs(container:GetChildren()) do
-			if object:IsA("Sky") or object:IsA("Atmosphere") or object:IsA("Clouds") then
-				table.insert(saved, { object, container })
-				object.Parent = nil
-			end
-		end
-	end
-	oldClock = Lighting.ClockTime
-	Lighting.ClockTime = 17.6 -- закат
-
-	table.insert(added, create("Atmosphere", {
-		Density = 0.28, Offset = 0.25, Haze = 1, Glare = 0.4,
-		Color = Color3.fromRGB(255, 185, 210),
-		Decay = Color3.fromRGB(170, 110, 180),
-	}, Lighting))
-	table.insert(added, create("Clouds", {
-		Cover = 0.6, Density = 0.45, Color = Color3.fromRGB(255, 195, 220),
-	}, terrain))
-	table.insert(added, create("BloomEffect", {
-		Intensity = 0.4, Size = 24, Threshold = 1.5,
-	}, Lighting))
-	table.insert(added, create("SunRaysEffect", { Intensity = 0.08, Spread = 0.8 }, Lighting))
-
+local function overlayOn()
 	-- мягкая розовая дымка сверху и снизу экрана
 	local overlay = create("ScreenGui", {
 		Name = "SakuraOverlay", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 0,
@@ -460,15 +433,11 @@ local function skyOn()
 	table.insert(added, overlay)
 end
 
-local function skyOff()
+local function overlayOff()
 	for _, object in ipairs(added) do
 		object:Destroy()
 	end
-	for _, entry in ipairs(saved) do
-		entry[1].Parent = entry[2]
-	end
-	saved, added = {}, {}
-	Lighting.ClockTime = oldClock
+	added = {}
 end
 
 local function sync()
@@ -477,9 +446,9 @@ local function sync()
 	end
 	active = sakuraGui.Enabled
 	if active then
-		skyOn()
+		overlayOn()
 	else
-		skyOff()
+		overlayOff()
 	end
 end
 sakuraGui:GetPropertyChangedSignal("Enabled"):Connect(sync)
@@ -518,6 +487,11 @@ local function explodeHeart(position)
 			return
 		end
 		heart:Destroy()
+		create("Sound", {
+			SoundId = "rbxassetid://2375539277",
+			Volume = 1,
+			RollOffMaxDistance = 200,
+		}, anchor):Play()
 		-- взрыв на маленькие сердечки
 		for i = 1, 24 do
 			local angle = i / 24 * math.pi * 2
