@@ -22,6 +22,7 @@ local CONFIG = {
 	AimPrediction = 0.05,       -- упреждение по движению цели (сек), 0 = выкл
 	SwitchMargin = 15,          -- новая цель должна быть ближе на столько studs
 	MaxPitchDegrees = 30,       -- ограничение наклона камеры вверх/вниз
+	AimDownDegrees = 5,         -- насколько опустить камеру при аиме
 	PetalCount = 35,            -- лепестков на экране (если лагает, поставь 20)
 	Background = "",            -- "rbxassetid://ID" вашей аниме-картинки
 	Accent = Color3.fromRGB(255, 150, 190),
@@ -379,6 +380,7 @@ RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1
 	end
 	local maxPitch = math.rad(CONFIG.MaxPitchDegrees)
 	pitch = math.clamp(pitch, -maxPitch, maxPitch)
+	pitch -= math.rad(CONFIG.AimDownDegrees)
 
 	local targetCameraCF = CFrame.new(camPos)
 		* CFrame.Angles(0, yaw, 0)
