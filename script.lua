@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
 
 local player = Players.LocalPlayer
 if not player then
@@ -17,16 +18,20 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 local CONFIG = {
 	MaxDistance = 500,          -- общий радиус для ESP и аимбота
-	AimSmooth = 18,             -- чем больше, тем резче наводка
-	MaxPitchDegrees = 30,       -- ограничение наклона камеры вверх/вниз (фикс задирания)
+	AimSmooth = 35,             -- чем больше, тем быстрее наводка
+	AimPrediction = 0.05,       -- упреждение по движению цели (сек), 0 = выкл
+	SwitchMargin = 15,          -- новая цель должна быть ближе на столько studs
+	MaxPitchDegrees = 30,       -- ограничение наклона камеры вверх/вниз
+	PetalCount = 35,            -- лепестков на экране (если лагает, поставь 20)
 	Background = "",            -- "rbxassetid://ID" вашей аниме-картинки
 	Accent = Color3.fromRGB(255, 150, 190),
 	Enemy = Color3.fromRGB(255, 70, 100),
 }
 
-local espOn, aimOn = false, false
+local espOn, aimOn, sakuraOn = false, false, true
 local records = {}
 local lockedHumanoid = nil
+local aimTarget = nil
 
 local function create(className, props, parent)
 	local object = Instance.new(className)
@@ -47,7 +52,7 @@ local function parts(target)
 	return nil
 end
 
--- ФИКС: точка прицеливания — корпус, а не огромная голова/глаз конуса
+-- Точка прицеливания: корпус
 local function getAimPosition(character, root)
 	local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
 	if torso and torso:IsA("BasePart") then
@@ -55,13 +60,71 @@ local function getAimPosition(character, root)
 	end
 	local head = character:FindFirstChild("Head")
 	if head and head:IsA("BasePart") then
-		-- Для кастомных моделей (конус с глазом) берём только часть высоты головы
 		local headOffset = head.Position.Y - root.Position.Y
 		local safeOffset = math.clamp(headOffset * 0.35, 0.8, 2.2)
 		return root.Position + Vector3.new(0, safeOffset, 0)
 	end
 	return root.Position + Vector3.new(0, 1.2, 0)
 end
+
+---------------------------------------------------------------------------
+-- САКУРА: лепестки создаются один раз и переиспользуются (без лагов)
+---------------------------------------------------------------------------
+local sakuraGui = create("ScreenGui", {
+	Name = "Sakura", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 1,
+}, playerGui)
+
+local tint = create("ColorCorrectionEffect", {
+	Name = "SakuraTint", TintColor = Color3.fromRGB(255, 228, 238), Saturation = 0.1,
+}, Lighting)
+
+local random = Random.new()
+local petals = {}
+local colors = {
+	Color3.fromRGB(255, 183, 206),
+	Color3.fromRGB(255, 208, 222),
+	Color3.fromRGB(245, 155, 190),
+}
+
+local function resetPetal(petal, startY)
+	petal.x = random:NextNumber(-0.1, 1)
+	petal.y = startY or random:NextNumber(-0.2, -0.05)
+	petal.speed = random:NextNumber(0.06, 0.14)
+	petal.wind = random:NextNumber(0.01, 0.05)
+	petal.sway = random:NextNumber(0.01, 0.03)
+	petal.phase = random:NextNumber(0, math.pi * 2)
+	petal.spin = random:NextNumber(-90, 90)
+end
+
+for i = 1, CONFIG.PetalCount do
+	local size = random:NextInteger(8, 15)
+	local frame = create("Frame", {
+		Size = UDim2.fromOffset(size, size * 0.65), BorderSizePixel = 0,
+		BackgroundColor3 = colors[random:NextInteger(1, #colors)],
+		BackgroundTransparency = random:NextNumber(0.1, 0.35),
+	}, sakuraGui)
+	create("UICorner", { CornerRadius = UDim.new(1, 0) }, frame)
+	local petal = { frame = frame }
+	resetPetal(petal, random:NextNumber(-0.2, 1))
+	petals[i] = petal
+end
+
+RunService.RenderStepped:Connect(function(dt)
+	if not sakuraOn then
+		return
+	end
+	local now = os.clock()
+	for _, petal in ipairs(petals) do
+		petal.y += petal.speed * dt
+		petal.x += petal.wind * dt
+		if petal.y > 1.05 or petal.x > 1.1 then
+			resetPetal(petal)
+		end
+		local swing = math.sin(now * 1.5 + petal.phase)
+		petal.frame.Position = UDim2.fromScale(petal.x + swing * petal.sway, petal.y)
+		petal.frame.Rotation = (petal.frame.Rotation + petal.spin * dt) % 360
+	end
+end)
 
 ---------------------------------------------------------------------------
 -- ESP (по всем другим игрокам)
@@ -136,24 +199,23 @@ local function styledButton(props, parent, radius)
 	return button
 end
 
-local openButton = styledButton({ Size = UDim2.fromScale(1, 1), Text = "K", TextSize = 25 }, holder, UDim.new(1, 0))
+local openButton = styledButton({ Size = UDim2.fromScale(1, 1), Text = "🌸", TextSize = 25 }, holder, UDim.new(1, 0))
 
 local menu = create("ImageLabel", {
-	Size = UDim2.fromOffset(210, 160), Visible = false, Active = true,
+	Size = UDim2.fromOffset(210, 214), Visible = false, Active = true,
 	BackgroundColor3 = Color3.new(1, 1, 1), Image = CONFIG.Background,
 	ScaleType = Enum.ScaleType.Crop,
 }, holder)
 create("UICorner", { CornerRadius = UDim.new(0, 14) }, menu)
 create("UIStroke", { Color = CONFIG.Accent, Thickness = 2 }, menu)
--- Фон, если картинка не задана
 create("UIGradient", {
-	Color = ColorSequence.new(Color3.fromRGB(110, 50, 110), Color3.fromRGB(25, 18, 45)),
+	Color = ColorSequence.new(Color3.fromRGB(190, 90, 140), Color3.fromRGB(45, 22, 50)),
 	Rotation = 60,
 }, menu)
 local menuScale = create("UIScale", { Scale = 0.8 }, menu)
 
 create("TextLabel", {
-	Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Text = "✿ CHEATER MENU ✿",
+	Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Text = "✿ SAKURA MENU ✿",
 	Font = Enum.Font.GothamBlack, TextSize = 15, TextColor3 = Color3.new(1, 1, 1),
 	TextStrokeTransparency = 0.3,
 }, menu)
@@ -164,13 +226,18 @@ local function toggle(y)
 		BackgroundTransparency = 0.15,
 	}, menu, UDim.new(0, 10))
 end
-local espButton, aimButton = toggle(48), toggle(102)
+local espButton, aimButton, sakuraButton = toggle(48), toggle(102), toggle(156)
 
 local function refresh()
-	espButton.Text = "ESP: " .. (espOn and "ON" or "OFF")
-	aimButton.Text = "AIM BOT: " .. (aimOn and "ON" or "OFF")
-	espButton.TextColor3 = espOn and CONFIG.Accent or Color3.new(1, 1, 1)
-	aimButton.TextColor3 = aimOn and CONFIG.Accent or Color3.new(1, 1, 1)
+	local function paint(button, text, on)
+		button.Text = text .. (on and ": ON" or ": OFF")
+		button.TextColor3 = on and CONFIG.Accent or Color3.new(1, 1, 1)
+	end
+	paint(espButton, "ESP", espOn)
+	paint(aimButton, "AIM BOT", aimOn)
+	paint(sakuraButton, "SAKURA", sakuraOn)
+	sakuraGui.Enabled = sakuraOn
+	tint.Enabled = sakuraOn
 end
 refresh()
 
@@ -180,6 +247,10 @@ espButton.Activated:Connect(function()
 end)
 aimButton.Activated:Connect(function()
 	aimOn = not aimOn
+	refresh()
+end)
+sakuraButton.Activated:Connect(function()
+	sakuraOn = not sakuraOn
 	refresh()
 end)
 
@@ -221,7 +292,6 @@ openButton.Activated:Connect(function()
 	end
 	menu.Visible = not menu.Visible
 	if menu.Visible then
-		-- Меню открывается в сторону, где есть место
 		local right = holder.Position.X.Offset > gui.AbsoluteSize.X / 2
 		menu.Position = UDim2.fromOffset(right and -220 or 58, 0)
 		menuScale.Scale = 0.8
@@ -233,6 +303,7 @@ end)
 -- ОБНОВЛЕНИЕ: ESP + AIM
 ---------------------------------------------------------------------------
 local function releaseAim()
+	aimTarget = nil
 	if lockedHumanoid then
 		lockedHumanoid.AutoRotate = true
 		lockedHumanoid = nil
@@ -241,7 +312,8 @@ end
 
 RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local _, myRoot, myHumanoid = parts(player)
-	local nearest, nearestRoot, best = nil, nil, CONFIG.MaxDistance
+	local nearest, best = nil, CONFIG.MaxDistance
+	local currentDistance = nil
 
 	for _, target in ipairs(Players:GetPlayers()) do
 		local character, root, humanoid = parts(target)
@@ -249,8 +321,13 @@ RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1
 		local valid = target ~= player
 			and distance and distance <= CONFIG.MaxDistance
 
-		if valid and distance <= best then
-			nearest, nearestRoot, best = character, root, distance
+		if valid then
+			if distance <= best then
+				nearest, best = target, distance
+			end
+			if target == aimTarget then
+				currentDistance = distance
+			end
 		end
 
 		local record = records[target]
@@ -268,18 +345,25 @@ RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1
 		end
 	end
 
-	-- Аимбот: цель в корпус (фикс задирания камеры вверх)
 	if not aimOn or not nearest or not myRoot then
 		releaseAim()
 		return
 	end
 
-	local aimPos = getAimPosition(nearest, nearestRoot)
-
+	-- Держим цель, чтобы прицел не дёргался между игроками
+	if not currentDistance or best < currentDistance - CONFIG.SwitchMargin then
+		aimTarget = nearest
+	end
+	local character, root = parts(aimTarget)
 	local camera = Workspace.CurrentCamera
-	if not camera then
+	if not character or not camera then
+		releaseAim()
 		return
 	end
+
+	local aimPos = getAimPosition(character, root)
+	local velocity = root.AssemblyLinearVelocity
+	aimPos += Vector3.new(velocity.X, 0, velocity.Z) * CONFIG.AimPrediction
 
 	local camPos = camera.CFrame.Position
 	local dir = aimPos - camPos
@@ -287,7 +371,6 @@ RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1
 		return
 	end
 
-	-- Считаем yaw/pitch и ограничиваем вертикальный угол
 	local flatDir = Vector3.new(dir.X, 0, dir.Z)
 	local yaw = math.atan2(-dir.X, -dir.Z)
 	local pitch = 0
@@ -304,19 +387,18 @@ RunService:BindToRenderStep("CheaterPanel", Enum.RenderPriority.Camera.Value + 1
 	local alpha = 1 - math.exp(-CONFIG.AimSmooth * dt)
 	camera.CFrame = camera.CFrame:Lerp(targetCameraCF, alpha)
 
-	-- Поворот персонажа ТОЛЬКО по Y и плавно, чтобы модель не перекашивало
-	if myRoot and not myHumanoid.Sit then
-		local flat = Vector3.new(aimPos.X, myRoot.Position.Y, aimPos.Z)
-		local look = flat - myRoot.Position
+	-- Поворот персонажа только по Y
+	if not myHumanoid.Sit then
+		local look = Vector3.new(aimPos.X - myRoot.Position.X, 0, aimPos.Z - myRoot.Position.Z)
 		if look.Magnitude > 0.5 then
 			lockedHumanoid = myHumanoid
 			myHumanoid.AutoRotate = false
 			local bodyYaw = math.atan2(-look.X, -look.Z)
 			local targetRootCF = CFrame.new(myRoot.Position) * CFrame.Angles(0, bodyYaw, 0)
-			myRoot.CFrame = myRoot.CFrame:Lerp(targetRootCF, math.clamp(alpha * 1.5, 0, 1))
+			myRoot.CFrame = myRoot.CFrame:Lerp(targetRootCF, alpha)
 		end
 	end
 end)
 
 Players.PlayerRemoving:Connect(removeEsp)
-print("CheaterPanel: кнопка K создана")
+print("CheaterPanel: кнопка 🌸 создана")
