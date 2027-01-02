@@ -510,7 +510,7 @@ local function explodeHeart(position)
 			return
 		end
 		create("Sound", {
-			SoundId = "rbxassetid://2545211516",
+			SoundId = "rbxassetid://122470447847332",
 			Volume = 1,
 			RollOffMaxDistance = 200,
 		}, anchor):Play()
